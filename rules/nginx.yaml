@@ -1,4 +1,4 @@
-# nginx。TLS の規則は証明書を設定しているときだけ見る
+# nginx。TLS の規則は証明書を設定しているときだけ見る。TLS の版と暗号スイートは cbomops が見る (ADR 0008)
 
 - id: NGINX-SSL-DIRECTIVE
   software: nginx
@@ -32,8 +32,106 @@
   title: 版の表示 (server_tokens)
   defaults: [{from: "0", value: "on"}]
   insecure:
-    - match: "^on$"
+    - match: "^(on|build)$"
       severity: LOW
-      detail: エラーページと Server ヘッダに nginx の版を出す
+      detail: エラーページと Server ヘッダに nginx の版を出す (build はビルド名も出す)
       fix: server_tokens off;
   refs: [https://nginx.org/en/docs/http/ngx_http_core_module.html#server_tokens]
+
+- id: NGINX-AUTOINDEX
+  software: nginx
+  key: autoindex
+  title: ディレクトリの一覧 (autoindex)
+  defaults: [{from: "0", value: "off"}]
+  insecure:
+    - match: "^on$"
+      severity: LOW
+      detail: 索引のファイルがないディレクトリで、中のファイルの一覧を返す。置いたつもりのないファイル (バックアップ・設定の写しなど) も見える
+      fix: 一覧を見せるディレクトリの location だけに autoindex on; を書き、他は消す
+  refs: [https://nginx.org/en/docs/http/ngx_http_autoindex_module.html#autoindex]
+
+- id: NGINX-MERGE-SLASHES
+  software: nginx
+  key: merge_slashes
+  title: URI の連続したスラッシュをまとめない (merge_slashes)
+  defaults: [{from: "0", value: "on"}]
+  insecure:
+    - match: "^off$"
+      severity: LOW
+      detail: "//scripts/one.php のような URI が location /scripts/ に当たらず、静的なファイルとして扱われうる。公式の説明は off にしないことを勧めている"
+      fix: 行を消して既定 (on) に戻す。base64 の名前を含む URI が要る location だけに off を書く
+  refs: [https://nginx.org/en/docs/http/ngx_http_core_module.html#merge_slashes]
+
+- id: NGINX-SSL-EARLY-DATA
+  software: nginx
+  key: ssl_early_data
+  title: TLS 1.3 の early data (0-RTT)
+  defaults: [{from: "0", value: "off"}]
+  insecure:
+    - match: "^on$"
+      severity: LOW
+      detail: early data で送られた要求は再送 (replay) の攻撃を受けうる。上流が Early-Data ヘッダを見て、副作用のある要求を断らないと防げない
+      fix: "要らなければ ssl_early_data off; にする。使うなら proxy_set_header Early-Data $ssl_early_data; を書き、上流で副作用のある要求を断る"
+  refs: [https://nginx.org/en/docs/http/ngx_http_ssl_module.html#ssl_early_data]
+
+- id: NGINX-PROXY-SSL-VERIFY
+  software: nginx
+  key: proxy_ssl_verify
+  title: 上流の HTTPS の証明書を検証しない
+  only_if: [{key: proxy_pass, match: "^https://"}]
+  defaults: [{from: "0", value: "off"}]
+  insecure:
+    - match: "^off$"
+      severity: MEDIUM
+      detail: proxy_pass で HTTPS の上流に送るのに、上流の証明書を検証していない。経路の途中でなりすまされても気づけない
+      fix: "proxy_ssl_verify on; と proxy_ssl_trusted_certificate (上流の CA) を書き、名前が違えば proxy_ssl_name を合わせる"
+  refs: [https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_ssl_verify]
+
+- id: NGINX-PROXY-HTTP-VERSION
+  software: nginx
+  key: proxy_http_version
+  title: 上流への HTTP の版 (proxy_http_version)
+  only_if: [{key: proxy_pass}]
+  defaults:
+    - {from: "0", value: "1.0"}
+    - {from: "1.29.7", value: "1.1"}
+  default_change:
+    severity: LOW
+    detail: "上流へ HTTP/1.1 で送り、Connection: close を送らなくなり、接続を保って使い回すようになる (1.29.7)。上流やその手前の機器が持続的な接続を前提にしていないと、挙動が変わる"
+    fix: 上流が HTTP/1.1 と持続的な接続を扱えるか確かめる。前の挙動のままにするなら proxy_http_version 1.0; を書く
+  refs: [https://nginx.org/en/CHANGES, https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_http_version]
+
+- id: NGINX-UPSTREAM-KEEPALIVE
+  software: nginx
+  key: keepalive
+  title: upstream の接続の使い回し (keepalive)
+  only_if: [{key: upstream}]
+  defaults:
+    - {from: "0", value: "(なし: 使い回さない)"}
+    - {from: "1.29.7", value: "32 local"}
+  default_change:
+    severity: LOW
+    detail: upstream の区画で keepalive を書いていなくても、ワーカーごとに 32 本までの接続を保って使い回すようになる (1.29.7)。上流の同時接続の数や、接続ごとの状態に頼る上流の挙動が変わりうる
+    fix: 上流が持続的な接続を扱えるか確かめる。使い回さないなら upstream の区画に keepalive 0; を書く
+  refs: [https://nginx.org/en/CHANGES, https://nginx.org/en/docs/http/ngx_http_upstream_module.html#keepalive]
+
+- id: NGINX-HTTP2-PUSH
+  software: nginx
+  key_regex: "^http2_push(_preload)?$"
+  title: HTTP/2 のサーバプッシュ (http2_push)
+  deprecated:
+    since: "1.25.1"
+    replacement: early_hints
+    detail: 1.25.1 で HTTP/2 のサーバプッシュがなくなり、書いても効かない (警告が出る)
+    fix: 行を消す。先に読ませたいものは early_hints と Link ヘッダで知らせる
+  refs: [https://nginx.org/en/CHANGES, https://nginx.org/en/docs/http/ngx_http_v2_module.html#http2_push]
+
+- id: NGINX-HTTP2-OBSOLETE
+  software: nginx
+  key_regex: "^http2_(recv_timeout|idle_timeout|max_requests|max_field_size|max_header_size)$"
+  title: HTTP/2 だけの時間切れと上限 (http2_idle_timeout など)
+  deprecated:
+    since: "1.19.7"
+    detail: 1.19.7 で HTTP/2 の接続も HTTP/1.x と同じディレクティブで扱うようになり、書いても効かない (警告が出る)。決めたつもりの時間切れや見出しの上限が効いていない
+    fix: "http2_recv_timeout → client_header_timeout、http2_idle_timeout → keepalive_timeout、http2_max_requests → keepalive_requests、http2_max_field_size・http2_max_header_size → large_client_header_buffers に移す"
+  refs: [https://nginx.org/en/CHANGES, https://nginx.org/en/docs/http/ngx_http_v2_module.html#http2_idle_timeout]
