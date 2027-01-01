@@ -25,7 +25,7 @@ confops は「書いていない (既定に頼っている) 設定」も版ご�
   3. **更新の計画**: `confops preview openssh 10.0` や `software.postgresql.candidate: "18"` で、まだ候補に出ていない版でも評価する
   4. **更新の後** (`default-changed` / `removed`): 状態 DB の版の履歴で更新を検知し、既定に頼っていた設定の既定値が変わったことを
      `changed_window` (既定 14 日) のあいだ知らせる。削除された書き方は HIGH になる
-- **規則集**: 組み込みの 47 件 (`rules/*.yaml`、全て根拠の URL 付き) と、自作の規則 (`/etc/confops/rules.d/*.yaml`。同じ id は置き換え)
+- **規則集**: 組み込みの 55 件 (`rules/*.yaml`、全て根拠の URL 付き) と、自作の規則 (`/etc/confops/rules.d/*.yaml`。同じ id は置き換え)
 - **リリースノートからの規則の候補 (任意)**: GitHub の releases.atom などを Claude API で読み、設定に関わる変更
   (既定値の変更・非推奨・削除・危ない値) を **規則の形の候補** にして `candidates/` に書く。候補でこのホストを評価し、
   該当すれば印を付けて通知する。**候補は自動では使わない** (人が確かめて `rules.d` に置く。ADR 0003)
@@ -191,6 +191,14 @@ pg_hba.conf の各行は鍵 `hba` (空白を 1 つにまとめた行)。JSON・T
 | `NGINX-SSL-DIRECTIVE` | `ssl (値 `^on$`)` | ssl on;: 非推奨・削除 | 非推奨 1.15.0, 削除 1.25.1 |
 | `NGINX-LISTEN-HTTP2` | `listen (値 `\bhttp2\b`)` | listen ... http2: 非推奨・削除 | 非推奨 1.25.1 |
 | `NGINX-SERVER-TOKENS` | `server_tokens` | 版の表示 (server_tokens): 危ない値 |  |
+| `NGINX-AUTOINDEX` | `autoindex` | ディレクトリの一覧 (autoindex): 危ない値 |  |
+| `NGINX-MERGE-SLASHES` | `merge_slashes` | URI の連続したスラッシュをまとめない (merge_slashes): 危ない値 |  |
+| `NGINX-SSL-EARLY-DATA` | `ssl_early_data` | TLS 1.3 の early data (0-RTT): 危ない値 |  |
+| `NGINX-PROXY-SSL-VERIFY` | `proxy_ssl_verify` | 上流の HTTPS の証明書を検証しない: 危ない値 |  |
+| `NGINX-PROXY-HTTP-VERSION` | `proxy_http_version` | 上流への HTTP の版 (proxy_http_version): 既定の変化 (1.0 → 1.29.7: 1.1) |  |
+| `NGINX-UPSTREAM-KEEPALIVE` | `keepalive` | upstream の接続の使い回し (keepalive): 既定の変化 ((なし: 使い回さない) → 1.29.7: 32 local) |  |
+| `NGINX-HTTP2-PUSH` | `^http2_push(_preload)?$` | HTTP/2 のサーバプッシュ (http2_push): 非推奨・削除 | 非推奨 1.25.1 |
+| `NGINX-HTTP2-OBSOLETE` | `^http2_(recv_timeout\|idle_timeout\|max_requests\|max_field_size\|max_header_size)$` | HTTP/2 だけの時間切れと上限 (http2_idle_timeout など): 非推奨・削除 | 非推奨 1.19.7 |
 | `APACHE-ACCESS-COMPAT` | `^(Order\|Allow\|Deny)$` | Order / Allow / Deny (2.2 の書き方): 非推奨・削除 | 非推奨 2.4 |
 | `APACHE-SSLCOMPRESSION` | `SSLCompression` | TLS の圧縮 (CRIME): 既定の変化 (on → 2.4.3: off)・危ない値 |  |
 | `APACHE-SERVERTOKENS` | `ServerTokens` | 版の表示 (ServerTokens): 危ない値 |  |
