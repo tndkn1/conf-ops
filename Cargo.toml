@@ -8,7 +8,7 @@ description = "ホストの設定ファイルを版ごとの規則集で評価�
 rust-version = "1.94.1"
 
 [dependencies]
-anthropic = { version = "0.3.0", default-features = false, features = ["rustls", "log"] }
+anthropic = { version = "0.5.0", default-features = false, features = ["rustls", "log"] }
 anyhow = "1.0.105"
 chrono = "0.4.46"
 clap = { version = "4.6.10", features = ["derive"] }
@@ -26,7 +26,7 @@ toml = "1.2"
 ureq = "3.6.0"
 
 [dev-dependencies]
-anthropic = { version = "0.3.0", default-features = false, features = ["rustls", "log", "test-util"] }
+anthropic = { version = "0.5.0", default-features = false, features = ["rustls", "log", "test-util"] }
 tempfile = "3.27.0"
 
 [profile.release]
