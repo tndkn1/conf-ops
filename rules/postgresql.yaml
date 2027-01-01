@@ -1,0 +1,88 @@
+# PostgreSQL。postgresql.conf の鍵は小文字。pg_hba.conf の各行は鍵 hba (空白を 1 つにまとめた行)
+
+- id: PG-PASSWORD-ENCRYPTION
+  software: postgresql
+  key: password_encryption
+  title: パスワードの保存形式
+  defaults:
+    - {from: "0", value: "md5"}
+    - {from: "14", value: "scram-sha-256"}
+  default_change:
+    severity: MEDIUM
+    detail: 新しく設定したパスワードは SCRAM で保存される。SCRAM に対応しない古いクライアント・ドライバは、パスワードを変えたユーザーで接続できなくなる
+    fix: クライアントの SCRAM 対応を確かめる。すぐ移れないなら password_encryption を明示する
+  insecure:
+    - match: "^md5$"
+      severity: MEDIUM
+      detail: パスワードを MD5 で保存する (18 で非推奨、将来削除の予定)
+      fix: password_encryption = 'scram-sha-256' にし、各ユーザーのパスワードを設定し直す
+  refs: [https://www.postgresql.org/docs/release/14.0/, https://www.postgresql.org/docs/18/release-18.html]
+
+- id: PG-HBA-TRUST
+  software: postgresql
+  key: hba
+  title: pg_hba.conf の trust
+  insecure:
+    - match: "^host\\S*\\s.*\\strust(\\s|$)"
+      severity: HIGH
+      detail: ネットワークからの接続をパスワードなしで受け入れる
+      fix: scram-sha-256 (や cert) にする
+    - match: "^local\\s.*\\strust(\\s|$)"
+      severity: LOW
+      detail: ローカルの接続を OS のユーザーによらずパスワードなしで受け入れる
+      fix: peer か scram-sha-256 にする
+  refs: [https://www.postgresql.org/docs/current/auth-pg-hba-conf.html]
+
+- id: PG-HBA-MD5
+  software: postgresql
+  key: hba
+  match: "\\smd5(\\s|$)"
+  title: pg_hba.conf の md5
+  deprecated:
+    since: "18"
+    replacement: scram-sha-256
+    detail: MD5 のパスワード認証は 18 で非推奨になり、将来の版で削除される予定
+    fix: password_encryption を scram-sha-256 にしてパスワードを設定し直し、md5 を scram-sha-256 に替える
+  refs: [https://www.postgresql.org/docs/18/release-18.html]
+
+- id: PG-HBA-PASSWORD
+  software: postgresql
+  key: hba
+  title: pg_hba.conf の password (平文)
+  insecure:
+    - match: "^host(nossl)?\\s.*\\spassword(\\s|$)"
+      severity: MEDIUM
+      detail: パスワードを平文で送る認証を、TLS を必須にしない接続で受け入れる
+      fix: scram-sha-256 にする
+  refs: [https://www.postgresql.org/docs/current/auth-password.html]
+
+- id: PG-SSL-MIN-PROTOCOL
+  software: postgresql
+  key: ssl_min_protocol_version
+  title: TLS の最低の版
+  since: "12"
+  only_if: [{key: ssl, match: "^(on|true|1)$"}]
+  defaults:
+    - {from: "12", value: "TLSv1"}
+    - {from: "13", value: "TLSv1.2"}
+  default_change:
+    severity: LOW
+    detail: TLS 1.0 / 1.1 しか話せないクライアントは接続できなくなる
+  insecure:
+    - match: "^TLSv1(\\.1)?$"
+      severity: MEDIUM
+      detail: TLS 1.0 / 1.1 での接続を受け入れる
+      fix: ssl_min_protocol_version = 'TLSv1.2'
+  refs: [https://www.postgresql.org/docs/release/13.0/, https://www.postgresql.org/docs/current/runtime-config-connection.html]
+
+- id: PG-LISTEN-ALL
+  software: postgresql
+  key: listen_addresses
+  title: 待ち受けるアドレス
+  defaults: [{from: "0", value: "localhost"}]
+  insecure:
+    - match: "^\\*$|0\\.0\\.0\\.0"
+      severity: LOW
+      detail: 全てのアドレスで待ち受ける
+      fix: 使うアドレスだけにし、pg_hba.conf とファイアウォールで接続元を絞る
+  refs: [https://www.postgresql.org/docs/current/runtime-config-connection.html]

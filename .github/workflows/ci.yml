@@ -1,0 +1,299 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+      - name: smoke (このランナーの実物)
+        run: |
+          cargo build --release --locked
+          cat > /tmp/smoke.yaml <<'YAML'
+          data_dir: /tmp/confops-data
+          secrets_file: ""
+          notify: {suppress_file: ""}
+          rules: {extra_dirs: []}
+          YAML
+          # ランナーには openssh-server・containerd・docker などが入っている
+          sudo target/release/confops -c /tmp/smoke.yaml check
+          sudo target/release/confops -c /tmp/smoke.yaml preview openssh 10.0 || true
+          sudo target/release/confops -c /tmp/smoke.yaml run --dry-run > /tmp/payload.json || test $? -eq 3
+          test ! -s /tmp/payload.json || python3 -c 'import json; d=json.load(open("/tmp/payload.json")); print(d["text"])'
+          sudo target/release/confops -c /tmp/smoke.yaml versions
+          target/release/confops rules check rules/*.yaml
+
+  # 依存の既知の脆弱性 (RustSec)。cargo-audit は版を固定し、ロックファイルどおりにビルドする
+  audit:
+    runs-on: ubuntu-latest
+    env:
+      CARGO_AUDIT_VERSION: 0.23.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      # 版ごとに一度だけビルドし、次からはキャッシュのものを使う (ADR 0019)
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cargo-audit
+        with:
+          path: ~/.cargo/bin/cargo-audit
+          key: cargo-audit-${{ env.CARGO_AUDIT_VERSION }}-${{ runner.os }}-${{ runner.arch }}
+      - if: steps.cargo-audit.outputs.cache-hit != 'true'
+        run: cargo install cargo-audit --version "$CARGO_AUDIT_VERSION" --locked
+      - run: cargo audit
+
+  # SBOM (CycloneDX 1.6 JSON)。ロックファイルの依存を、対応するアーキテクチャごとに書き出して成果物に残す (ADR 0006)
+  sbom:
+    runs-on: ubuntu-latest
+    env:
+      CARGO_CYCLONEDX_VERSION: 0.5.10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      # 版ごとに一度だけビルドし、次からはキャッシュのものを使う (ADR 0019)
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cargo-cyclonedx
+        with:
+          path: ~/.cargo/bin/cargo-cyclonedx
+          key: cargo-cyclonedx-${{ env.CARGO_CYCLONEDX_VERSION }}-${{ runner.os }}-${{ runner.arch }}
+      - if: steps.cargo-cyclonedx.outputs.cache-hit != 'true'
+        run: cargo install cargo-cyclonedx --version "$CARGO_CYCLONEDX_VERSION" --locked
+      - name: cargo cyclonedx
+        run: |
+          # 時刻はコミットの時刻にして、同じコミットからは同じ SBOM ができるようにする
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          for t in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu; do
+            cargo cyclonedx --format json --spec-version 1.6 --describe binaries --target "$t" --target-in-filename
+          done
+          git diff --exit-code Cargo.lock
+          for f in confops_bin_*.cdx.json; do
+            python3 - "$f" <<'PY'
+          import json, sys
+          d = json.load(open(sys.argv[1]))
+          assert d["bomFormat"] == "CycloneDX" and d["specVersion"] == "1.6", sys.argv[1]
+          assert d["metadata"]["component"]["name"] == "confops", sys.argv[1]
+          names = {c["name"] for c in d["components"]}
+          assert {"rusqlite", "rustls", "ureq"} <= names, sorted(names)
+          print(sys.argv[1], len(d["components"]), "components")
+          PY
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-${{ github.sha }}
+          path: confops_bin_*.cdx.json
+          if-no-files-found: error
+      # CBOM (CycloneDX 1.6 JSON)。暗号の使い方は手で書いたもので、暗号のクレートの版が変わると止まる (ADR 0007)
+      - name: ruff (scripts/)
+        run: |
+          python3 -m venv /tmp/venv
+          /tmp/venv/bin/pip install -q ruff==0.14.10
+          /tmp/venv/bin/ruff check scripts
+          /tmp/venv/bin/ruff format --check scripts
+      - run: python3 -I scripts/test_cbom.py
+      - name: CBOM
+        run: SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" python3 -I scripts/cbom.py -o confops.cbom.cdx.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cbom-${{ github.sha }}
+          path: confops.cbom.cdx.json
+          if-no-files-found: error
+
+  # コミットの履歴に秘密 (トークン・鍵・Webhook の URL) が入っていないか
+  secrets:
+    # main への push では動かさない。同じ中身を PR で確かめている。タグでは動かす (ADR 0020)
+    if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      # GitHub のリリースに載っている sha256 (gitleaks_8.30.1_linux_x64.tar.gz)
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: gitleaks
+        run: |
+          f=gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz
+          curl -fsSLO "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$f"
+          echo "${GITLEAKS_SHA256}  $f" | sha256sum -c -
+          tar -xzf "$f" gitleaks
+          ./gitleaks git --redact --no-banner -v .
+
+  # RHEL 系 (rpm) でもビルド・パッケージの読み取り・設定の読み込みが動くか。README が対象とする 8・9・10 を見る (ADR 0011)
+  rhel:
+    name: rhel (${{ matrix.version }})
+    # main への push では動かさない。同じ中身を PR で確かめている。タグでは動かす (ADR 0020)
+    if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Rocky Linux (rockylinux/rockylinux)。イメージは digest で固定する
+        include:
+          - version: 8
+            digest: sha256:e8a49c5403b687db05d4d67333fa45808fbe74f36e683cec7abb1f7d0f2338c6
+          - version: 9
+            digest: sha256:bb5755f96bec05ff26165e779ec843d7167544be9e50770508f307019a6d05c4
+          - version: 10
+            digest: sha256:d24beedc58f79b9e0e9289fedaa4fcbcbe692b1438883a86f177fd7c51053ca8
+    container:
+      image: rockylinux/rockylinux:${{ matrix.version }}@${{ matrix.digest }}
+    env:
+      # rust-version (Cargo.toml) がディストリの cargo より新しいので rustup で入れる。
+      # sha256 は static.rust-lang.org/rustup/archive/1.29.4/x86_64-unknown-linux-gnu/rustup-init.sha256
+      RUSTUP_VERSION: 1.29.4
+      RUSTUP_SHA256: dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13
+      RUST_TOOLCHAIN: 1.94.1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # python3 は 8 のイメージに入っていない (下の確認で使う)
+      - name: パッケージ (ビルドに要るものと、評価の対象)
+        run: dnf -y install gcc make python3 openssh-server httpd nginx
+      - name: rust
+        run: |
+          curl -fsSLo rustup-init "https://static.rust-lang.org/rustup/archive/${RUSTUP_VERSION}/x86_64-unknown-linux-gnu/rustup-init"
+          echo "${RUSTUP_SHA256}  rustup-init" | sha256sum -c -
+          chmod +x rustup-init
+          ./rustup-init -y --no-modify-path --profile minimal --default-toolchain "${RUST_TOOLCHAIN}"
+          rm rustup-init
+      # $GITHUB_PATH に足すと、このイメージでは PATH がそれだけになり sh も見つからなくなる。絶対パスで呼ぶ
+      - run: '"$HOME/.cargo/bin/cargo" build --release --locked'
+      - name: smoke (rpm の DB と RHEL の設定の置き場所)
+        run: |
+          cat > /tmp/smoke.yaml <<'YAML'
+          data_dir: /tmp/confops-data
+          secrets_file: ""
+          notify: {suppress_file: ""}
+          rules: {extra_dirs: []}
+          YAML
+          target/release/confops -c /tmp/smoke.yaml check
+          # dnf で入れたものが RHEL の置き場所で見つかり、版が rpm の DB から読めている
+          target/release/confops -c /tmp/smoke.yaml check --json > /tmp/check.json
+          python3 - <<'PY'
+          import json
+          ts = json.load(open("/tmp/check.json"))["targets"]
+          for sw in ("openssh", "apache", "nginx"):
+              hit = [t for t in ts if t["instance"].startswith(sw + ":")]
+              assert hit, f"{sw} が見つからない: {[t['instance'] for t in ts]}"
+              assert all(t["version"] for t in hit), f"{sw} の版が読めない: {hit}"
+              print(sw, [(t["instance"], t["version"]) for t in hit])
+          PY
+          target/release/confops -c /tmp/smoke.yaml run --dry-run > /tmp/payload.json || test $? -eq 3
+          test ! -s /tmp/payload.json || python3 -c 'import json; d=json.load(open("/tmp/payload.json")); print(d["text"])'
+          target/release/confops -c /tmp/smoke.yaml versions
+
+  # 配布する書庫。タグのときだけ壊れていると気づくのでは遅いので、毎回作って動かす (ADR 0017)。
+  # 対応する中で最も古い glibc (RHEL 8 の 2.28) に合わせるため、Rocky Linux 8 でビルドする
+  dist:
+    runs-on: ubuntu-latest
+    container:
+      image: rockylinux/rockylinux:8@sha256:e8a49c5403b687db05d4d67333fa45808fbe74f36e683cec7abb1f7d0f2338c6
+    env:
+      # rust-version (Cargo.toml) がディストリの cargo より新しいので rustup で入れる。
+      # sha256 は static.rust-lang.org/rustup/archive/1.29.4/x86_64-unknown-linux-gnu/rustup-init.sha256
+      RUSTUP_VERSION: 1.29.4
+      RUSTUP_SHA256: dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13
+      RUST_TOOLCHAIN: 1.94.1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: dnf -y install gcc make jq findutils
+      - name: rust
+        run: |
+          curl -fsSLo rustup-init "https://static.rust-lang.org/rustup/archive/${RUSTUP_VERSION}/x86_64-unknown-linux-gnu/rustup-init"
+          echo "${RUSTUP_SHA256}  rustup-init" | sha256sum -c -
+          chmod +x rustup-init
+          ./rustup-init -y --no-modify-path --profile minimal --default-toolchain "${RUST_TOOLCHAIN}"
+          rm rustup-init
+      - run: PATH="$HOME/.cargo/bin:$PATH" sh scripts/dist.sh dist
+      - name: 書庫から取り出して動かす
+        run: |
+          mkdir /tmp/dist
+          tar -xzf dist/confops-v*-x86_64-linux.tar.gz -C /tmp/dist
+          cd /tmp/dist/confops-v*-x86_64-linux
+          ./confops --version
+          ./confops -c config/confops.example.yaml rules
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-${{ github.sha }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  # v* のタグで、他のジョブがすべて通ったときだけ、リリースの下書きを作る。公開は人が中身を見てから行う (ADR 0017)
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [test, audit, sbom, secrets, rhel, dist]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # リリースの下書き
+      id-token: write # 来歴の署名
+      attestations: write # 来歴の登録
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist-${{ github.sha }}
+          path: in
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sbom-${{ github.sha }}
+          path: in
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cbom-${{ github.sha }}
+          path: in
+      - name: タグと中身が合うか確かめ、チェックサムを作る
+        run: |
+          case $(gh api "repos/$GH_REPO/compare/main...$GITHUB_SHA" --jq .status) in
+            identical | behind) ;;
+            *) echo "タグ $TAG のコミットが main にない" >&2; exit 1 ;;
+          esac
+          f=confops-$TAG-x86_64-linux.tar.gz
+          test -f "in/$f" || { echo "タグ $TAG と Cargo.toml の version が合わない:" in/*.tar.gz >&2; exit 1; }
+          mkdir release
+          mv "in/$f" release/
+          # 配るのは x86_64 だけなので、SBOM もそれだけを添える
+          mv in/confops_bin_x86_64-unknown-linux-gnu.cdx.json "release/confops-$TAG-x86_64-linux.sbom.cdx.json"
+          mv in/confops.cbom.cdx.json "release/confops-$TAG.cbom.cdx.json"
+          cd release
+          sha256sum -- * > /tmp/SHA256SUMS
+          mv /tmp/SHA256SUMS .
+          cat SHA256SUMS
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: release/*
+      - name: リリースの下書き
+        run: |
+          # 途中で止まっても再実行で直る。公開済みのものには触らない
+          case $(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null || echo none) in
+            none) gh release create "$TAG" --draft --verify-tag --generate-notes --title "confops $TAG" release/* ;;
+            true) gh release upload "$TAG" --clobber release/* ;;
+            *) echo "$TAG は公開済み。上書きしない" >&2; exit 1 ;;
+          esac

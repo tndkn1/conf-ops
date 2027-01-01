@@ -1,0 +1,252 @@
+# OpenSSH (sshd_config)。版は上流の版 (9.6p1 → 9.6)。ディストリが既定を変えていることがある
+# (Debian / Ubuntu の sshd_config は KbdInteractiveAuthentication no・X11Forwarding yes などを明示している)。
+# 暗号の方式 (Ciphers・MACs・KexAlgorithms・HostKeyAlgorithms・PubkeyAcceptedAlgorithms の値など) は cbomops が見るので、
+# ここには置かない (ADR 0008)。
+
+- id: OPENSSH-PERMITROOTLOGIN
+  software: openssh
+  key: PermitRootLogin
+  title: root での SSH ログイン
+  defaults:
+    - {from: "0", value: "yes"}
+    - {from: "7.0", value: "prohibit-password"}
+  default_change:
+    severity: MEDIUM
+    detail: root がパスワードでログインできなくなる (鍵だけになる)
+    fix: パスワードでの root ログインが要るなら明示する。要らなければ PermitRootLogin no
+  insecure:
+    - match: "^yes$"
+      severity: HIGH
+      detail: root がパスワードでもログインできる
+      fix: PermitRootLogin no (鍵だけで入るなら prohibit-password)
+  refs: [https://www.openssh.com/txt/release-7.0]
+
+- id: OPENSSH-PERMITEMPTYPASSWORDS
+  software: openssh
+  key: PermitEmptyPasswords
+  title: 空のパスワードでのログイン
+  defaults: [{from: "0", value: "no"}]
+  insecure:
+    - match: "^yes$"
+      severity: HIGH
+      detail: パスワードが空のアカウントでログインできる
+      fix: PermitEmptyPasswords no
+  refs: [https://man.openbsd.org/sshd_config#PermitEmptyPasswords]
+
+- id: OPENSSH-PASSWORDAUTH
+  software: openssh
+  key: PasswordAuthentication
+  title: パスワード認証
+  defaults: [{from: "0", value: "yes"}]
+  insecure:
+    - match: "^yes$"
+      severity: LOW
+      detail: パスワード認証が有効 (総当たりの対象になる)
+      fix: 鍵認証に移せるなら PasswordAuthentication no
+  refs: [https://man.openbsd.org/sshd_config#PasswordAuthentication]
+
+- id: OPENSSH-X11FORWARDING
+  software: openssh
+  key: X11Forwarding
+  title: X11 の転送
+  defaults: [{from: "0", value: "no"}]
+  insecure:
+    - match: "^yes$"
+      severity: LOW
+      detail: X11 の転送が有効。使っていなければ攻撃面を増やすだけ
+      fix: X11Forwarding no
+  refs: [https://man.openbsd.org/sshd_config#X11Forwarding]
+
+- id: OPENSSH-CHALLENGERESPONSE
+  software: openssh
+  key: ChallengeResponseAuthentication
+  title: ChallengeResponseAuthentication (旧名)
+  deprecated:
+    since: "8.7"
+    replacement: KbdInteractiveAuthentication
+    detail: KbdInteractiveAuthentication の別名として残っているだけ
+    fix: KbdInteractiveAuthentication に書き換える
+  refs: [https://www.openssh.com/txt/release-8.7]
+
+- id: OPENSSH-PUBKEYACCEPTEDKEYTYPES
+  software: openssh
+  key: PubkeyAcceptedKeyTypes
+  title: PubkeyAcceptedKeyTypes (旧名)
+  deprecated:
+    since: "8.5"
+    replacement: PubkeyAcceptedAlgorithms
+    detail: PubkeyAcceptedAlgorithms の別名として残っているだけ
+    fix: PubkeyAcceptedAlgorithms に書き換える
+  refs: [https://www.openssh.com/txt/release-8.5]
+
+- id: OPENSSH-HOSTBASEDACCEPTEDKEYTYPES
+  software: openssh
+  key: HostbasedAcceptedKeyTypes
+  title: HostbasedAcceptedKeyTypes (旧名)
+  deprecated:
+    since: "8.5"
+    replacement: HostbasedAcceptedAlgorithms
+    detail: 8.5 で HostbasedAcceptedAlgorithms に改名された旧名
+    fix: HostbasedAcceptedAlgorithms に書き換える
+  refs: [https://www.openssh.com/txt/release-8.5, https://man.openbsd.org/sshd_config#HostbasedAcceptedAlgorithms]
+
+- id: OPENSSH-PERMITROOTLOGIN-WITHOUT-PASSWORD
+  software: openssh
+  key: PermitRootLogin
+  match: "^without-password$"
+  title: PermitRootLogin without-password (旧名)
+  deprecated:
+    since: "7.0"
+    replacement: prohibit-password
+    detail: 7.0 で曖昧さの少ない同義語 prohibit-password が足され、without-password は非推奨の別名になった (意味は同じ)
+    fix: PermitRootLogin prohibit-password に書き換える
+  refs: [https://www.openssh.com/txt/release-7.0, https://man.openbsd.org/sshd_config#PermitRootLogin]
+
+- id: OPENSSH-USEPRIVSEP
+  software: openssh
+  key: UsePrivilegeSeparation
+  title: UsePrivilegeSeparation
+  deprecated:
+    since: "7.5"
+    detail: 特権分離は常に有効になり、この項目は効かない
+    fix: 行を消す
+  refs: [https://www.openssh.com/txt/release-7.5]
+
+- id: OPENSSH-DSA-HOSTKEY
+  software: openssh
+  key: HostKey
+  match: "(^|[^c])dsa_key" # ecdsa_key には当てない
+  title: DSA のホスト鍵
+  deprecated:
+    since: "7.0"
+    removed: "10.0"
+    severity: MEDIUM
+    detail: DSA は 7.0 で既定で無効になり、10.0 で実装ごと削除された。この HostKey は読めず、警告か起動の失敗になる
+    fix: Ed25519 / ECDSA / RSA (3072 bit 以上) のホスト鍵に替え、行を消す
+  refs: [https://www.openssh.com/txt/release-7.0, https://www.openssh.com/txt/release-10.0]
+
+- id: OPENSSH-PERSOURCEPENALTIES
+  software: openssh
+  key: PerSourcePenalties
+  title: 送信元ごとの罰則 (PerSourcePenalties)
+  defaults:
+    - {from: "0", value: "(この版にはない)"}
+    - {from: "9.8", value: "有効"}
+  default_change:
+    severity: LOW
+    detail: 認証の失敗や異常な切断を繰り返す送信元を一時的に拒むようになる。踏み台・監視・NAT の内側からの大量の接続が弾かれることがある
+    fix: 弾かれては困る送信元は PerSourcePenaltyExemptList に書く
+  insecure:
+    - match: "^no$"
+      severity: MEDIUM
+      detail: 9.8 から既定で有効な、認証の失敗を繰り返す送信元を一時的に拒む仕組みを切っている
+      fix: 行を消して既定に戻し、弾かれては困る送信元だけを PerSourcePenaltyExemptList に書く
+      explicit_only: true
+      since: "9.8"
+  refs: [https://www.openssh.com/txt/release-9.8, https://man.openbsd.org/sshd_config#PerSourcePenalties]
+
+- id: OPENSSH-USELOGIN
+  software: openssh
+  key: UseLogin
+  title: UseLogin
+  deprecated:
+    since: "7.4"
+    severity: MEDIUM
+    detail: 7.4 で UseLogin と、/bin/login にログインのセッションを任せる機能が削除された。書いても効かない
+    fix: 行を消す。login(1) に頼っていた処理 (lastlog など) は PAM で行う
+  refs: [https://www.openssh.com/txt/release-7.4]
+
+- id: OPENSSH-CLIENTALIVECOUNTMAX-ZERO
+  software: openssh
+  key: ClientAliveCountMax
+  title: ClientAliveCountMax 0 (8.2 で意味が変わった)
+  only_if: [{key: ClientAliveInterval, match: "^0*[1-9]"}]
+  defaults: [{from: "0", value: "3"}]
+  insecure:
+    - match: "^0+$"
+      severity: MEDIUM
+      detail: 8.2 から 0 は「無応答でも切断しない」意味になった。8.2 より前の「最初の確認で切断する」つもりなら効いていない
+      fix: 無応答の接続を切りたいなら ClientAliveCountMax を 1 以上にする (既定は 3)
+      explicit_only: true
+      since: "8.2"
+  refs: [https://www.openssh.com/txt/release-8.2, https://man.openbsd.org/sshd_config#ClientAliveCountMax]
+
+- id: OPENSSH-LOGINGRACETIME-ZERO
+  software: openssh
+  key: LoginGraceTime
+  title: LoginGraceTime 0 (CVE-2024-6387 の暫定対策)
+  defaults: [{from: "0", value: "120"}]
+  insecure:
+    - match: "^0+[smhdw]?$"
+      severity: LOW
+      detail: CVE-2024-6387 (regreSSHion) の暫定対策。認証の時間制限がなくなり、MaxStartups の枠を使い切るサービス妨害を受けやすい
+      fix: 修正済みの sshd (上流 9.8 以降か、ディストリの修正版) なら行を消して既定 (120 秒) に戻す
+      explicit_only: true
+      until: "9.8"
+    - match: "^0+[smhdw]?$"
+      severity: MEDIUM
+      detail: 修正済みの版 (9.8 以降) なのに CVE-2024-6387 の暫定対策が残っている。認証の時間制限がなく、MaxStartups の枠を使い切るサービス妨害を受けやすい
+      fix: 行を消して既定 (120 秒) に戻す
+      explicit_only: true
+      since: "9.8"
+  refs:
+    - https://www.openssh.com/txt/release-9.8
+    - https://blog.qualys.com/vulnerabilities-threat-research/2024/07/01/regresshion-remote-unauthenticated-code-execution-vulnerability-in-openssh-server
+    - https://man.openbsd.org/sshd_config#LoginGraceTime
+
+# ChallengeResponseAuthentication と SkeyAuthentication は 8.7 から KbdInteractiveAuthentication の別名 (parse/sshd.rs、ADR 0013)
+- id: OPENSSH-OVERRIDDEN-AUTH
+  software: openssh
+  key_regex: "^(PasswordAuthentication|PermitRootLogin|PermitEmptyPasswords|KbdInteractiveAuthentication|ChallengeResponseAuthentication|SkeyAuthentication|PubkeyAuthentication|AuthenticationMethods)$"
+  title: 上書きされて効いていない認証の設定
+  overridden:
+    severity: HIGH
+    detail: sshd は最初に得た値を使うので、Include で先に読まれるファイル (sshd_config.d/*.conf など) の値が勝つ
+    fix: 効いている側の行を直すか、sshd_config.d/ に名前の順で先に来るファイル (例 00-local.conf) を置いてそこに書く。sshd -T で実効値を確かめる
+  refs: [https://man.openbsd.org/sshd_config, https://www.openssh.com/txt/release-8.2, https://github.com/openssh/openssh-portable/blob/V_8_7_P1/servconf.c]
+
+- id: OPENSSH-OVERRIDDEN
+  software: openssh
+  key_regex: "^(X11Forwarding|AllowTcpForwarding|AllowAgentForwarding|PermitTunnel|PermitUserEnvironment|ClientAliveInterval|ClientAliveCountMax|LoginGraceTime|MaxAuthTries|MaxStartups|PerSourcePenalties|UsePAM)$"
+  title: 上書きされて効いていない設定
+  overridden:
+    severity: MEDIUM
+    detail: sshd は最初に得た値を使うので、Include で先に読まれるファイル (sshd_config.d/*.conf など) の値が勝つ
+    fix: 効いている側の行を直すか、sshd_config.d/ に名前の順で先に来るファイル (例 00-local.conf) を置いてそこに書く。sshd -T で実効値を確かめる
+  refs: [https://man.openbsd.org/sshd_config, https://www.openssh.com/txt/release-8.2]
+
+# 鍵 ssh.socket は sshd_config の鍵ではなく、動いている socket ユニットとの食い違い (parse/sshd.rs の check_socket、ADR 0012)
+- id: OPENSSH-SOCKET-PORT
+  software: openssh
+  key: ssh.socket
+  title: ssh.socket の待ち受けのポートが sshd_config と違う
+  insecure:
+    - match: "^未反映"
+      severity: MEDIUM
+      detail: 待ち受けているのは systemd の socket なので、sshd_config の Port / ListenAddress のポートは効いていない。閉じたつもりのポートが開いたままになる。Ubuntu 24.04 以降では次の daemon-reload と再起動でポートが急に変わり、入れなくなることがある
+      fix: 新しいポートをファイアウォールで開け、今の接続を残したまま systemctl daemon-reload && systemctl restart ssh.socket (RHEL 系は sshd.socket)。変わらなければ (手書きの drop-in・Debian・RHEL など) systemctl cat で同じユニットを見て ListenStream を直す
+    - match: "^再起動待ち"
+      severity: MEDIUM
+      detail: systemd は新しい設定を読み込んだが、socket を再起動していない。ssh.service (RHEL 系は sshd.service) が動いていれば前のポートで待ち受けたままで、次の再起動でポートが急に変わる。動いていなければどこでも待ち受けておらず、新しい接続では入れない
+      fix: 新しいポートをファイアウォールで開け、今の接続を残したまま systemctl restart ssh.socket (RHEL 系は sshd.socket)。新しいポートで入れることを確かめる
+  refs:
+    - https://discourse.ubuntu.com/t/sshd-now-uses-socket-based-activation-ubuntu-22-10-and-later/30189
+    - https://www.freedesktop.org/software/systemd/man/latest/systemd.socket.html
+
+- id: OPENSSH-SOCKET-ADDRESS
+  software: openssh
+  key: ssh.socket
+  title: ListenAddress で絞ったのに ssh.socket が全てのアドレスで待ち受けている
+  insecure:
+    - match: "^アドレス未反映"
+      severity: HIGH
+      detail: 待ち受けているのは systemd の socket なので、sshd_config の ListenAddress は効いていない。絞ったつもりのアドレスの外からも SSH に届く
+      fix: 絞ったアドレスで入れることを確かめ、今の接続を残したまま systemctl daemon-reload && systemctl restart ssh.socket (RHEL 系は sshd.socket)。変わらなければ (手書きの drop-in・Debian・RHEL など) systemctl cat で同じユニットを見て ListenStream を直す
+    - match: "^アドレス再起動待ち"
+      severity: HIGH
+      detail: systemd は絞ったアドレスを読み込んだが、socket を再起動していないので全てのアドレスで待ち受けたままになっている
+      fix: 絞ったアドレスで入れることを確かめ、今の接続を残したまま systemctl restart ssh.socket (RHEL 系は sshd.socket)
+  refs:
+    - https://discourse.ubuntu.com/t/sshd-now-uses-socket-based-activation-ubuntu-22-10-and-later/30189
+    - https://www.freedesktop.org/software/systemd/man/latest/systemd.socket.html
+    - https://man.openbsd.org/sshd_config#ListenAddress

@@ -1,0 +1,89 @@
+# MySQL (MariaDB は対象外)。鍵は小文字・`-` を `_` にしたもの
+
+- id: MYSQL-DEFAULT-AUTH-PLUGIN
+  software: mysql
+  key: default_authentication_plugin
+  title: default_authentication_plugin
+  deprecated:
+    since: "8.0.27"
+    removed: "8.4"
+    replacement: authentication_policy
+    detail: 8.4 で削除され、起動時に未知の変数としてエラーになる
+    fix: 行を消し、要るなら authentication_policy を使う
+  insecure:
+    - match: "^mysql_native_password$"
+      severity: MEDIUM
+      detail: SHA-1 に基づく mysql_native_password を既定の認証にしている
+      fix: caching_sha2_password に移す
+  refs: [https://dev.mysql.com/doc/refman/8.4/en/native-pluggable-authentication.html, https://docs.oracle.com/en/database/mysql/heatwave-aws/hw-aws-upgrading-mysql-8.0-8.4.html]
+
+- id: MYSQL-NATIVE-PASSWORD
+  software: mysql
+  key: mysql_native_password
+  match: "^(on|1|true|force)$"
+  title: mysql_native_password のプラグイン
+  defaults:
+    - {from: "0", value: "ON"}
+    - {from: "8.4", value: "OFF"}
+  default_change:
+    severity: HIGH
+    detail: mysql_native_password で認証するアカウントがログインできなくなる (8.4 で既定で無効、9.0 で削除)
+    fix: 更新の前に SELECT user, host FROM mysql.user WHERE plugin = 'mysql_native_password' で確かめ、caching_sha2_password に移す
+  deprecated:
+    since: "8.4"
+    removed: "9.0"
+    severity: MEDIUM
+    detail: mysql_native_password を明示して有効にしている。プラグインは 8.0.34 で非推奨、9.0 で削除
+    fix: アカウントを caching_sha2_password に移し、行を消す
+  refs: [https://dev.mysql.com/doc/refman/8.4/en/native-pluggable-authentication.html, https://blogs.oracle.com/mysql/post/mysql-90-its-time-to-abandon-the-weak-authentication-method]
+
+- id: MYSQL-QUERY-CACHE
+  software: mysql
+  key_regex: "^query_cache_"
+  title: クエリキャッシュ
+  deprecated:
+    since: "5.7.20"
+    removed: "8.0"
+    detail: クエリキャッシュは 8.0 で削除された
+    fix: 行を消す
+  refs: [https://dev.mysql.com/blog-archive/mysql-8-0-retiring-support-for-the-query-cache/]
+
+- id: MYSQL-TX-ISOLATION
+  software: mysql
+  key_regex: "^tx_(isolation|read_only)$"
+  title: tx_isolation / tx_read_only
+  deprecated:
+    since: "5.7.20"
+    removed: "8.0"
+    replacement: transaction_isolation / transaction_read_only
+    detail: 8.0 で削除された
+    fix: transaction_isolation / transaction_read_only に書き換える
+  refs: [https://dev.mysql.com/doc/refman/8.0/en/added-deprecated-removed.html]
+
+- id: MYSQL-EXPIRE-LOGS-DAYS
+  software: mysql
+  key: expire_logs_days
+  title: expire_logs_days
+  deprecated:
+    since: "8.0"
+    replacement: binlog_expire_logs_seconds
+    detail: バイナリログの保存期間は binlog_expire_logs_seconds で指定する
+    fix: binlog_expire_logs_seconds に書き換える (日数 × 86400)
+  refs: [https://dev.mysql.com/doc/refman/8.0/en/added-deprecated-removed.html]
+
+- id: MYSQL-LOCAL-INFILE
+  software: mysql
+  key: local_infile
+  title: LOAD DATA LOCAL
+  defaults:
+    - {from: "0", value: "ON"}
+    - {from: "8.0.2", value: "OFF"}
+  default_change:
+    severity: LOW
+    detail: LOAD DATA LOCAL INFILE を使うアプリが失敗するようになる
+  insecure:
+    - match: "^(1|on|true)$"
+      severity: MEDIUM
+      detail: クライアント側のファイルを読み込む LOAD DATA LOCAL が有効 (悪意あるサーバ・SQL 注入でファイルを読まれうる)
+      fix: local_infile = 0
+  refs: [https://dev.mysql.com/doc/refman/8.0/en/load-data-local-security.html]

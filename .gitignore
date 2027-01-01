@@ -1,0 +1,6 @@
+/target
+/dev-data
+*.log
+/confops_bin_*.cdx.json
+/confops.cbom.cdx.json
+__pycache__/

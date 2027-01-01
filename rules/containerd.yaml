@@ -1,0 +1,37 @@
+# containerd の /etc/containerd/config.toml。表の名前は `.` でつなぐ
+# (plugins."io.containerd.grpc.v1.cri".registry.mirrors."docker.io" → plugins.io.containerd.grpc.v1.cri.registry.mirrors.docker.io)
+
+- id: CONTAINERD-REGISTRY-TLS
+  software: containerd
+  key_regex: "\\.registry\\.configs\\..*\\.tls\\."
+  title: CRI の registry.configs.*.tls
+  deprecated:
+    since: "1.5"
+    removed: "2.0"
+    replacement: config_path (hosts.toml)
+    detail: 2.0 で削除され、効かなくなる (証明書の設定が無視される)
+    fix: registry.config_path = "/etc/containerd/certs.d" にし、ホストごとの hosts.toml に ca / client を書く
+  refs: [https://containerd.io/docs/2.2/hosts/, https://cloud.google.com/kubernetes-engine/docs/deprecations/migrate-containerd-2]
+
+- id: CONTAINERD-REGISTRY-MIRRORS
+  software: containerd
+  key_regex: "\\.registry\\.(mirrors|auths)\\.|\\.registry\\.configs\\.[^.]+(\\.[^.]+)*\\.auth\\."
+  title: CRI の registry.mirrors / configs / auths
+  deprecated:
+    since: "1.5"
+    replacement: config_path (hosts.toml)
+    severity: MEDIUM
+    detail: 古い書き方。2.x の後の版で削除される予定 (GKE の案内では 2.2)。config_path と一緒には使えない
+    fix: registry.config_path と hosts.toml に移す
+  refs: [https://containerd.io/docs/2.2/hosts/, https://cloud.google.com/kubernetes-engine/docs/deprecations/migrate-containerd-2]
+
+- id: CONTAINERD-SKIP-VERIFY
+  software: containerd
+  key_regex: "insecure_skip_verify$"
+  title: レジストリの TLS を検証しない
+  insecure:
+    - match: "^true$"
+      severity: MEDIUM
+      detail: レジストリの証明書を検証しない
+      fix: 正しい CA を設定し insecure_skip_verify を外す
+  refs: [https://containerd.io/docs/2.2/cri/registry]

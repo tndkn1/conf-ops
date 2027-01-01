@@ -1,0 +1,73 @@
+# confops の設定例。/etc/confops/config.yaml に置く (install.sh が無い場合だけコピーする)。
+# 省略した項目は既定値 (src/config.rs の Default) が使われる。未知のキーはエラーになる (綴りの誤りを防ぐ)。
+
+# host_label: web-01            # 通知に出す名前 (既定: hostname)
+# host_root: /                  # 調べるホストのルート。コンテナでホストの / を /host にマウントしたときは /host
+                                # (環境変数 CONFOPS_HOST_ROOT でも指定できる)。パスはホスト上のパスで書く
+data_dir: /var/lib/confops
+secrets_file: /etc/confops/secrets.env   # SLACK_WEBHOOK_URL=... / ANTHROPIC_API_KEY=... (0600)
+
+resources:
+  nice: 19                      # CPU 優先度 (0-19、大きいほど低い)
+  ionice_class: idle            # idle | best-effort | none
+
+# ---------------------------------------------------------------- 対象のソフトウェア
+# 既定で全て調べる (設定ファイルがあるものだけ)。openssh / nginx / apache / postgresql / mysql / docker / containerd / kubelet
+# 項目: enabled (false で調べない)、files (設定ファイルの glob。既定の場所の代わり)、
+#       version (入っている版。パッケージで入れていないとき)、candidate (次の版の候補。更新の計画を先に評価するとき)
+software:
+  # openssh: {enabled: true}
+  # nginx: {files: [/opt/nginx/conf/nginx.conf], version: "1.26.2"}
+  # postgresql: {candidate: "18"}          # 16 → 18 の更新を計画している
+  mysql: {enabled: true}
+
+# ---------------------------------------------------------------- 規則
+rules:
+  extra_dirs: [/etc/confops/rules.d]   # 自作の規則 (*.yaml)。同じ id は組み込みのものを置き換える
+  disable: []                          # 使わない規則 (glob)。例: [OPENSSH-PASSWORDAUTH, APACHE-SERVERTOKENS]
+
+# ---------------------------------------------------------------- 更新の検知
+upgrades:
+  check_candidates: true        # apt-cache policy / dnf repoquery で次の版の候補を調べる (キャッシュだけ。外へは接続しない)
+  changed_window: 14d           # 版が上がったあと「更新で既定が変わった」を出し続ける期間
+
+# ---------------------------------------------------------------- 照らし合わせ
+checks:
+  sshd_t: true                  # root で動き host_root を使っていないとき、sshd -T の実効値と読んだ値を比べ、違えば警告に載せる
+  ssh_socket: true              # host_root を使わず systemd で動いているとき、ssh.socket の待ち受けのポートとアドレスを sshd_config と比べる
+
+# ---------------------------------------------------------------- 通知
+notify:
+  suppress_file: /etc/confops/accepted.tsv   # 期限付きの受容リスト
+  policy:
+    min_severity: MEDIUM        # 今の設定の検出の下限。CRITICAL / HIGH / MEDIUM / LOW / INFO
+    upcoming_min_severity: LOW  # 版の変化の知らせ (次の更新で変わる・前回の更新で変わった) の下限 (低め)
+    repeat: until_fixed         # until_fixed: 直るまで remind_every ごとに / once: 新規の時だけ
+    remind_every: 7d
+    report_resolved: true       # 通知済みのものが解消したら報告
+    quiet_when_empty: true      # 何もない日は送らない
+    notify_warnings: true       # 設定ファイルを読めない・版が分からないなど
+    max_items: 30
+    report_versions: true       # 末尾に版 (入っている版 → 候補、前回の版) を載せる
+  slack:
+    enabled: true
+    webhook_env: SLACK_WEBHOOK_URL
+    mention: "<!here>"
+    mention_on: [critical]      # critical / new / upcoming / any
+  releases:                     # リリースノートを Claude API で読み、規則の候補を作る (規則には自動で入れない)
+    enabled: false              # 有効にすると外向きの https (各フィードと api.anthropic.com) と ANTHROPIC_API_KEY が要る
+    feeds:                      # ソフトウェア → RSS / Atom (https のみ)
+      nginx: [https://github.com/nginx/nginx/releases.atom]
+      openssh: [https://github.com/openssh/openssh-portable/tags.atom]
+      postgresql: [https://www.postgresql.org/news.rss]
+      containerd: [https://github.com/containerd/containerd/releases.atom]
+      docker: [https://github.com/moby/moby/releases.atom]
+      kubelet: [https://github.com/kubernetes/kubernetes/releases.atom]
+    within: 7d                  # 公開からこの期間以内の未読の記事だけ
+    max_items: 10               # 1 回に読む記事の上限 (新しい順)
+    # out_dir: /var/lib/confops/candidates
+    timeout: 20
+
+retention:
+  results_days: 14              # 日ごとの結果 (results/<日付>/)
+  logs_days: 14

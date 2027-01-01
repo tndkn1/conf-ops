@@ -1,0 +1,34 @@
+# kubelet の設定ファイル (KubeletConfiguration、/var/lib/kubelet/config.yaml)。鍵は camelCase を `.` でつないだもの
+
+- id: KUBELET-ANONYMOUS-AUTH
+  software: kubelet
+  key: authentication.anonymous.enabled
+  title: kubelet の匿名アクセス
+  insecure:
+    - match: "^true$"
+      severity: HIGH
+      detail: kubelet の API (10250) に認証なしで入れる
+      fix: authentication.anonymous.enabled を false にし、webhook 認証を使う
+  refs: [https://kubernetes.io/docs/reference/access-authn-authz/kubelet-authn-authz/]
+
+- id: KUBELET-AUTHZ-ALWAYSALLOW
+  software: kubelet
+  key: authorization.mode
+  title: kubelet の認可
+  insecure:
+    - match: "^AlwaysAllow$"
+      severity: HIGH
+      detail: 認証できた要求を全て許す
+      fix: authorization.mode を Webhook にする
+  refs: [https://kubernetes.io/docs/reference/access-authn-authz/kubelet-authn-authz/]
+
+- id: KUBELET-READONLY-PORT
+  software: kubelet
+  key: readOnlyPort
+  title: 認証なしの読み取り専用ポート
+  insecure:
+    - match: "^[1-9][0-9]*$"
+      severity: MEDIUM
+      detail: 認証なしで Pod などの情報を読める読み取り専用ポートを開いている
+      fix: readOnlyPort を 0 にする
+  refs: [https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/]

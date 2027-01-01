@@ -1,0 +1,47 @@
+[Unit]
+Description=confops: 設定ファイルの日次評価 (脆弱な設定・版で変わる設定) と通知
+Documentation=file:///opt/confops/README.md
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/confops run
+EnvironmentFile=-/etc/confops/secrets.env
+# 低負荷 (confops 自身も nice / ionice を下げるが、systemd 側でも制限する)
+Nice=19
+IOSchedulingClass=idle
+CPUQuota=50%
+MemoryMax=512M
+TimeoutStartSec=30min
+# 設定ファイルとパッケージ管理のキャッシュは読むだけ
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/confops
+# RHEL 系の dnf は、キャッシュを読むだけの問い合わせでもここにロックを置く (ないホストでは無視。ADR 0015)
+ReadWritePaths=-/var/cache/dnf
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+# root で動くが、要る権限は他のユーザーの設定ファイルを読むこと (CAP_DAC_READ_SEARCH) だけ
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+AmbientCapabilities=
+UMask=0077
+PrivateDevices=true
+ProtectKernelLogs=true
+ProtectClock=true
+ProtectHostname=true
+RestrictNamespaces=true
+RestrictRealtime=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+# Slack・リリースノート・Claude API (inet) と、ログ (unix) だけ
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

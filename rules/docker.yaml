@@ -1,0 +1,54 @@
+# Docker Engine の /etc/docker/daemon.json。入れ子は `.` でつなぎ、配列は JSON の文字列
+
+- id: DOCKER-TCP-NO-TLS
+  software: docker
+  key: hosts
+  match: "tcp://"
+  title: TLS なしの TCP での待ち受け
+  unless: [{key: tlsverify, match: "^true$"}]
+  insecure:
+    - match: "tcp://"
+      severity: CRITICAL
+      detail: Docker の API を TLS の検証なしに TCP で公開している (接続できれば root と同じことができる)
+      fix: unix ソケットだけにするか、tlsverify と証明書 (tlscacert / tlscert / tlskey) を設定する
+  deprecated:
+    since: "26.0"
+    severity: MEDIUM
+    detail: TLS の検証なしの TCP での待ち受けは 26.0 で非推奨になり、TLS の検証を必須にする予定とされている
+    fix: tlsverify を設定する
+  refs: [https://docs.docker.com/engine/deprecated/, https://docs.docker.com/engine/security/protect-access/]
+
+- id: DOCKER-GRAPH
+  software: docker
+  key: graph
+  title: graph (データの置き場所)
+  deprecated:
+    since: "17.05"
+    removed: "23.0"
+    replacement: data-root
+    detail: 23.0 で削除され、起動に失敗する
+    fix: data-root に書き換える
+  refs: [https://docs.docker.com/engine/deprecated/]
+
+- id: DOCKER-ICC
+  software: docker
+  key: icc
+  title: コンテナ間の通信 (icc)
+  defaults: [{from: "0", value: "true"}]
+  insecure:
+    - match: "^true$"
+      severity: LOW
+      detail: 既定のブリッジでコンテナどうしが自由に通信できる
+      fix: '"icc": false にし、必要な通信はユーザー定義のネットワークで許す'
+  refs: [https://docs.docker.com/engine/network/drivers/bridge/]
+
+- id: DOCKER-INSECURE-REGISTRIES
+  software: docker
+  key: insecure-registries
+  title: TLS を検証しないレジストリ
+  insecure:
+    - match: "[^\\[\\]\\s]"
+      severity: MEDIUM
+      detail: TLS を検証しない (または平文の) レジストリからイメージを取る
+      fix: レジストリに正しい証明書を入れ、insecure-registries を外す
+  refs: [https://docs.docker.com/reference/cli/dockerd/#insecure-registries]

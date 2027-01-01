@@ -1,0 +1,8 @@
+# 受容リスト (/etc/confops/accepted.tsv)。タブ区切り:
+#   規則(glob)<TAB>場所(glob。ファイル:行 か ファイル (未設定)、または software:設定ファイル)<TAB>期限(YYYY-MM-DD。空なら無期限)<TAB>理由
+# 期限を過ぎると通常の通知対象に戻り、警告にも出る。
+#
+# 踏み台はパスワード認証が要る (2027 年 3 月に鍵へ移す)
+# OPENSSH-PASSWORDAUTH	/etc/ssh/sshd_config.d/*	2027-03-31	踏み台の移行案件で対応
+# 社内のレジストリは自己署名
+# DOCKER-INSECURE-REGISTRIES	docker:*		社内レジストリ (閉域)

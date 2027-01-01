@@ -1,0 +1,11 @@
+[Unit]
+Description=confops を毎日実行する
+
+[Timer]
+# unattended-upgrades (既定で 06:00 ごろ) の前に、その日の候補の版で評価する
+OnCalendar=*-*-* 05:15
+RandomizedDelaySec=10m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

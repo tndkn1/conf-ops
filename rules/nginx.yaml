@@ -1,0 +1,39 @@
+# nginx。TLS の規則は証明書を設定しているときだけ見る
+
+- id: NGINX-SSL-DIRECTIVE
+  software: nginx
+  key: ssl
+  match: "^on$"
+  title: ssl on;
+  deprecated:
+    since: "1.15.0"
+    removed: "1.25.1"
+    severity: MEDIUM
+    replacement: "listen ... ssl;"
+    detail: 1.25.1 で ssl ディレクティブが削除され、設定の読み込みに失敗する
+    fix: "ssl on; を消し、listen 443 ssl; のように listen に ssl を付ける"
+  refs: [https://nginx.org/en/CHANGES, https://nginx.org/en/docs/http/ngx_http_ssl_module.html#ssl]
+
+- id: NGINX-LISTEN-HTTP2
+  software: nginx
+  key: listen
+  match: "\\bhttp2\\b"
+  title: listen ... http2
+  deprecated:
+    since: "1.25.1"
+    replacement: "http2 on;"
+    detail: listen の http2 引数は非推奨 (警告が出る)
+    fix: "listen から http2 を外し、server に http2 on; を書く"
+  refs: [https://nginx.org/en/CHANGES, https://nginx.org/en/docs/http/ngx_http_v2_module.html#http2]
+
+- id: NGINX-SERVER-TOKENS
+  software: nginx
+  key: server_tokens
+  title: 版の表示 (server_tokens)
+  defaults: [{from: "0", value: "on"}]
+  insecure:
+    - match: "^on$"
+      severity: LOW
+      detail: エラーページと Server ヘッダに nginx の版を出す
+      fix: server_tokens off;
+  refs: [https://nginx.org/en/docs/http/ngx_http_core_module.html#server_tokens]

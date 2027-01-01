@@ -1,0 +1,10 @@
+# 固定した版・SHA を古いままにしないよう、更新の PR を週 1 回出す。
+# 暗号のクレートの更新は、scripts/cbom.py の VERIFIED を確かめ直すまで CI が止まる (ADR 0007)
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule: {interval: weekly}
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: weekly}

@@ -1,0 +1,51 @@
+# Apache httpd 2.4。ディストリの既定の設定 (Debian の security.conf など) が明示していることが多い
+
+- id: APACHE-ACCESS-COMPAT
+  software: apache
+  key_regex: "^(Order|Allow|Deny)$"
+  title: Order / Allow / Deny (2.2 の書き方)
+  deprecated:
+    since: "2.4"
+    replacement: Require
+    detail: 2.4 では mod_access_compat による互換のためだけに残っている。Require と混ぜると意図しない許可になりうる
+    fix: "Require all granted / Require ip 10.0.0.0/8 などに書き換え、mod_access_compat を外す"
+  refs: [https://httpd.apache.org/docs/2.4/upgrading.html#access, https://httpd.apache.org/docs/2.4/mod/mod_access_compat.html]
+
+- id: APACHE-SSLCOMPRESSION
+  software: apache
+  key: SSLCompression
+  title: TLS の圧縮 (CRIME)
+  only_if: [{key: SSLEngine, match: "^on$"}]
+  defaults:
+    - {from: "0", value: "on"}
+    - {from: "2.4.3", value: "off"}
+  insecure:
+    - match: "^on$"
+      severity: MEDIUM
+      detail: TLS の圧縮が有効 (CRIME 攻撃の対象)
+      fix: SSLCompression off
+  refs: [https://httpd.apache.org/docs/2.4/mod/mod_ssl.html#sslcompression]
+
+- id: APACHE-SERVERTOKENS
+  software: apache
+  key: ServerTokens
+  title: 版の表示 (ServerTokens)
+  defaults: [{from: "0", value: "Full"}]
+  insecure:
+    - match: "^(Full|OS|Minor|Minimal|Major)$"
+      severity: LOW
+      detail: Server ヘッダに版や OS を出す
+      fix: ServerTokens Prod
+  refs: [https://httpd.apache.org/docs/2.4/mod/core.html#servertokens]
+
+- id: APACHE-TRACEENABLE
+  software: apache
+  key: TraceEnable
+  title: TRACE メソッド
+  defaults: [{from: "0", value: "on"}]
+  insecure:
+    - match: "^(on|extended)$"
+      severity: LOW
+      detail: TRACE メソッドに応じる
+      fix: TraceEnable off
+  refs: [https://httpd.apache.org/docs/2.4/mod/core.html#traceenable]
